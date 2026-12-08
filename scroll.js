@@ -2,6 +2,47 @@
   const doc = document;
   const root = doc.documentElement;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let smoothScrollFrame = 0;
+  const smoothScrollTo = targetTop => {
+    if (reduceMotion) {
+      window.scrollTo({top:targetTop,behavior:'auto'});
+      return;
+    }
+    if (smoothScrollFrame) window.cancelAnimationFrame(smoothScrollFrame);
+    const startTop = window.scrollY;
+    const distance = targetTop - startTop;
+    const duration = Math.min(1350,Math.max(650,Math.abs(distance)*.45));
+    const startTime = performance.now();
+    const animate = now => {
+      const progress = Math.min((now-startTime)/duration,1);
+      const eased = progress < .5 ? 4*progress*progress*progress : 1-Math.pow(-2*progress+2,3)/2;
+      window.scrollTo(0,startTop+distance*eased);
+      if (progress < 1) smoothScrollFrame = window.requestAnimationFrame(animate);
+      else smoothScrollFrame = 0;
+    };
+    smoothScrollFrame = window.requestAnimationFrame(animate);
+  };
+  const cancelSmoothScroll = () => {
+    if (!smoothScrollFrame) return;
+    window.cancelAnimationFrame(smoothScrollFrame);
+    smoothScrollFrame = 0;
+  };
+  window.addEventListener('wheel',cancelSmoothScroll,{passive:true});
+  window.addEventListener('touchstart',cancelSmoothScroll,{passive:true});
+  window.addEventListener('keydown',event => {
+    if (['ArrowDown','ArrowUp','PageDown','PageUp','Home','End',' '].includes(event.key)) cancelSmoothScroll();
+  });
+  doc.addEventListener('click',event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link || link.hasAttribute('data-bs-toggle') || link.target || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || reduceMotion) return;
+    const targetId = decodeURIComponent(link.hash.slice(1));
+    const target = doc.getElementById(targetId);
+    if (!target) return;
+    event.preventDefault();
+    try { window.history.pushState(null,'',link.hash); } catch {}
+    const padding = Number.parseFloat(window.getComputedStyle(root).scrollPaddingTop) || 0;
+    smoothScrollTo(target.getBoundingClientRect().top+window.scrollY-padding);
+  });
 
   const projectSlug = file => file.toLowerCase().replace(/\.html$/,'').replace(/[^a-z0-9-]/g,'-');
   const fileName = decodeURIComponent(window.location.pathname.split('/').pop() || '').toLowerCase();
@@ -109,7 +150,121 @@
     const demoTotal = doc.getElementById('project-demo-total');
     const demoProgress = doc.getElementById('project-demo-progress-fill');
     const demoArrows = [...doc.querySelectorAll('[data-demo-direction]')];
+    const inlinePanel = doc.getElementById('project-inline-details');
+    const inlineFields = {
+      kicker: doc.getElementById('project-inline-kicker'),
+      title: doc.getElementById('project-inline-title'),
+      lead: doc.getElementById('project-inline-lead'),
+      demo: doc.getElementById('project-inline-demo-text'),
+      exampleLabel: doc.getElementById('project-inline-example-label'),
+      code: doc.getElementById('project-inline-code')
+    };
+    const inlineLogos = doc.getElementById('project-inline-logos');
+    const inlineSitePreview = doc.getElementById('project-inline-site-preview');
+    const inlineFlutterflowVideo = doc.getElementById('project-inline-flutterflow-video');
+    const logo = (name,slug) => ({name,src:`https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/${slug}/${slug}-original.svg`});
+    const projectDetails = [
+      {category:'HARDWARE',title:'Diagnóstico, Resolução e Manutenção técnica',lead:'Um exemplo de página para mostrar como analisaste um sistema, encontraste a origem de um problema e definiste uma solução.',logos:[{name:'Hardware',mark:'CHIP'}],exampleLabel:'DIAGNÓSTICO DE REDE',sample:'ipconfig /all\n\nAdaptador Ethernet\nEndereço IPv4 . . . . . : 192.168.1.24\nGateway predefinido . . : 192.168.1.1\n\nVerificar: endereço, gateway e DNS.' ,demo:'[Resume a principal melhoria numa frase] Se conseguires medir o impacto, acrescenta um valor ou uma comparação concreta.'},
+      {category:'PROGRAMAÇÃO',title:'Desenvolvimento de um site',lead:'Uma página para apresentar o objetivo do site, as decisões técnicas e a experiência criada para quem o utiliza.',logos:[logo('HTML5','html5'),logo('CSS3','css3'),logo('Bootstrap','bootstrap')],exampleLabel:'COMPONENTE WEB',sample:'<button class="btn btn-primary">\n  Ver projetos\n</button>\n\n.btn-primary {\n  border-radius: 999px;\n}',demo:'Perspetiva do site do ponto de vista do utilizador.'},
+      {category:'SISTEMAS',title:'Pensar, Projetar e Executar o algoritmo.',lead:'Um exemplo de página para mostrar como analisaste um sistema, encontraste a origem de um problema e definiste uma solução.',logos:[logo('C','c'),logo('C++','cplusplus'),logo('C#','csharp'),logo('Python','python'),logo('Java','java')],exampleLabel:'ALGORITMO EM C',sample:'#include <stdio.h>\n\nint soma(const int valores[], int n) {\n  int total = 0;\n  for (int i = 0; i < n; i++)\n    total += valores[i];\n  return total;\n}',demo:'Se conseguires medir o impacto, acrescenta um valor ou uma comparação concreta.'},
+      {category:'APLICAÇÕES',title:'Aplicações em Java',lead:'Apresenta aqui o objetivo da aplicação, as funcionalidades implementadas e as decisões técnicas do projeto.',logos:[logo('Java','java')],exampleLabel:'EXEMPLO JAVA',sample:'import java.util.List;\n\nint somar(List<Integer> valores) {\n  return valores.stream()\n      .mapToInt(Integer::intValue)\n      .sum();\n}',demo:'[Insere aqui a captura de ecrã ou o resultado principal] Mostra uma funcionalidade que ajude a perceber rapidamente o que a aplicação faz.'},
+      {category:'PROGRAMAÇÃO',title:'Algoritmos em Python',lead:'Mostra como transformaste um problema em passos claros e numa solução executável em Python.',logos:[logo('Python','python')],exampleLabel:'EXEMPLO PYTHON',sample:'valores = [12, 7, 18, 4]\nmedia = sum(valores) / len(valores)\n\nprint(f"Média: {media:.1f}")\n# Média: 10.2',demo:'[Insere uma captura do código ou do resultado] Inclui um exemplo de entrada e saída para mostrar o comportamento do algoritmo.'},
+      {category:'BASES DE DADOS',title:'Bases de dados em MySQL',lead:'Apresenta a estrutura da base de dados, as consultas desenvolvidas e a forma como os dados são utilizados.',logos:[logo('MySQL','mysql')],exampleLabel:'CONSULTA SQL',sample:'SELECT categoria, COUNT(*) AS total\nFROM produtos\nGROUP BY categoria\nORDER BY total DESC;',demo:'[Insere aqui um diagrama da base de dados ou exemplo SQL] Um esquema simples pode mostrar como as tabelas se relacionam.'},
+      {category:'APLICAÇÕES',title:'Aplicações em Flutterflow',lead:'Aplicação desenvolvida com FlutterFlow.',logos:[],exampleLabel:'',sample:'',demo:'Vídeo de demonstração da aplicação.'},
+      {category:'APLICAÇÕES',title:'Aplicações em JavaScript',lead:'Projetos e aplicações desenvolvidos com JavaScript.',logos:[logo('JavaScript','javascript')],exampleLabel:'INTERAÇÃO NO NAVEGADOR',sample:'const botao = document.querySelector("#botao");\n\nbotao.addEventListener("click", () => {\n  document.body.classList.toggle("ativo");\n});',demo:'Aplicações web interativas desenvolvidas com JavaScript.'},
+    ];
+    let selectedProject = null;
+    const closeProjectDetails = () => {
+      if (!inlinePanel || inlinePanel.hidden) return;
+      const flutterflowFrame = inlineFlutterflowVideo?.querySelector('iframe');
+      if (flutterflowFrame) flutterflowFrame.src = flutterflowFrame.src;
+      if (reduceMotion) {
+        inlinePanel.hidden = true;
+        inlinePanel.classList.remove('is-open');
+        inlinePanel.style.height = '';
+      } else {
+      inlinePanel.style.height = `${inlinePanel.scrollHeight}px`;
+      requestAnimationFrame(() => {
+        inlinePanel.style.height = '0px';
+        inlinePanel.classList.remove('is-open');
+      });
+      inlinePanel.addEventListener('transitionend', () => {
+        if (!inlinePanel.classList.contains('is-open')) {
+          inlinePanel.hidden = true;
+          inlinePanel.style.height = '';
+        }
+      }, {once:true});
+      }
+      demoCards.forEach(card => {
+        const button = card.querySelector('.demo-link');
+        if (button) button.setAttribute('aria-expanded','false');
+      });
+      selectedProject = null;
+    };
+    const openProjectDetails = (index, button) => {
+      const details = projectDetails[index];
+      if (!details || !inlinePanel) return;
+      if (selectedProject === index && !inlinePanel.hidden) {
+        closeProjectDetails();
+        return;
+      }
+      inlineFields.kicker.textContent = `PROJETO ${String(index + 1).padStart(2,'0')} · ${details.category}`;
+      Object.entries(details).forEach(([key,value]) => {
+        const field = inlineFields[key === 'sample' ? 'code' : key];
+        if (field) field.textContent = value;
+      });
+      if (inlineLogos) {
+        inlineLogos.replaceChildren(...details.logos.map(item => {
+          const entry = doc.createElement('span');
+          entry.className = item.src ? 'project-tech-logo' : 'project-tech-logo project-tech-concept';
+          if (item.src) {
+            const image = doc.createElement('img');
+            image.src = item.src;
+            image.alt = '';
+            image.loading = 'lazy';
+            image.width = 38;
+            image.height = 38;
+            entry.appendChild(image);
+          } else {
+            const mark = doc.createElement('b');
+            mark.textContent = item.mark;
+            entry.appendChild(mark);
+          }
+          const name = doc.createElement('span');
+          name.textContent = item.name;
+          entry.appendChild(name);
+          return entry;
+        }));
+      }
+      if (inlineSitePreview) inlineSitePreview.hidden = index !== 1;
+      if (inlineFlutterflowVideo) inlineFlutterflowVideo.hidden = index !== 6;
+      inlinePanel.hidden = false;
+      inlinePanel.style.height = '0px';
+      selectedProject = index;
+      demoCards.forEach(card => {
+        const projectButton = card.querySelector('.demo-link');
+        if (projectButton) projectButton.setAttribute('aria-expanded',projectButton === button ? 'true' : 'false');
+      });
+      requestAnimationFrame(() => {
+        inlinePanel.classList.add('is-open');
+        if (reduceMotion) {
+          inlinePanel.style.height = 'auto';
+          return;
+        }
+        inlinePanel.style.height = `${inlinePanel.scrollHeight}px`;
+        window.setTimeout(() => inlinePanel.scrollIntoView({behavior:reduceMotion?'auto':'smooth',block:'nearest'}), 110);
+      });
+    };
+    demoCards.forEach(card => {
+      const button = card.querySelector('.demo-link[data-project-index]');
+      if (button) button.addEventListener('click',() => openProjectDetails(Number(button.dataset.projectIndex),button));
+    });
+    inlinePanel?.querySelector('.project-inline-close')?.addEventListener('click',closeProjectDetails);
+    inlinePanel?.addEventListener('transitionend',event => {
+      if (event.target === inlinePanel && inlinePanel.classList.contains('is-open')) inlinePanel.style.height = 'auto';
+    });
     let activeDemo = 0;
+    let projectSectionSeen = false;
     let demoUpdateQueued = false;
     demoCards.forEach((card,index) => {
       card.setAttribute('aria-roledescription','demonstração');
@@ -124,7 +279,9 @@
     });
     if (demoTotal) demoTotal.textContent = String(demoCards.length).padStart(2,'0');
     const setActiveDemo = index => {
+      const previousActiveDemo = activeDemo;
       activeDemo = Math.max(0,Math.min(index,demoCards.length-1));
+      if (selectedProject !== null && activeDemo !== selectedProject) closeProjectDetails();
       demoCards.forEach((card,i) => {
         card.classList.toggle('is-current',i===activeDemo);
         card.setAttribute('aria-current',i===activeDemo ? 'true' : 'false');
@@ -141,6 +298,10 @@
         const direction = Number(arrow.dataset.demoDirection);
         arrow.disabled = direction < 0 ? activeDemo===0 : activeDemo===demoCards.length-1;
       });
+      if (projectSectionSeen && previousActiveDemo !== activeDemo) {
+        const activeButton = demoCards[activeDemo]?.querySelector('.demo-link[data-project-index]');
+        if (activeButton) openProjectDetails(activeDemo, activeButton);
+      }
     };
     const goToDemo = index => {
       const target = Math.max(0,Math.min(index,demoCards.length-1));
@@ -172,6 +333,17 @@
     demoArrows.forEach(arrow => arrow.addEventListener('click',() => goToDemo(activeDemo+Number(arrow.dataset.demoDirection))));
     window.addEventListener('resize',syncDemoFromScroll,{passive:true});
     setActiveDemo(0);
+    const projectSection = doc.querySelector('.project-demo-section');
+    if (projectSection && 'IntersectionObserver' in window) {
+      const projectObserver = new IntersectionObserver(entries => {
+        if (!entries.some(entry => entry.isIntersecting)) return;
+        projectSectionSeen = true;
+        projectObserver.disconnect();
+        const activeButton = demoCards[activeDemo]?.querySelector('.demo-link[data-project-index]');
+        if (activeButton) openProjectDetails(activeDemo, activeButton);
+      }, {threshold: 0.18});
+      projectObserver.observe(projectSection);
+    }
   }
 
   const storyItems = doc.querySelectorAll('.project-page .story-grid article');
@@ -256,3 +428,6 @@
   window.addEventListener('resize', updateTopProgress, {passive:true});
   updateTopProgress();
 })();
+
+
+
