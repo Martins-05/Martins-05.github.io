@@ -2,36 +2,7 @@
   const doc = document;
   const root = doc.documentElement;
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let smoothScrollFrame = 0;
-  const smoothScrollTo = targetTop => {
-    if (reduceMotion) {
-      window.scrollTo({top:targetTop,behavior:'auto'});
-      return;
-    }
-    if (smoothScrollFrame) window.cancelAnimationFrame(smoothScrollFrame);
-    const startTop = window.scrollY;
-    const distance = targetTop - startTop;
-    const duration = Math.min(1350,Math.max(650,Math.abs(distance)*.45));
-    const startTime = performance.now();
-    const animate = now => {
-      const progress = Math.min((now-startTime)/duration,1);
-      const eased = progress < .5 ? 4*progress*progress*progress : 1-Math.pow(-2*progress+2,3)/2;
-      window.scrollTo(0,startTop+distance*eased);
-      if (progress < 1) smoothScrollFrame = window.requestAnimationFrame(animate);
-      else smoothScrollFrame = 0;
-    };
-    smoothScrollFrame = window.requestAnimationFrame(animate);
-  };
-  const cancelSmoothScroll = () => {
-    if (!smoothScrollFrame) return;
-    window.cancelAnimationFrame(smoothScrollFrame);
-    smoothScrollFrame = 0;
-  };
-  window.addEventListener('wheel',cancelSmoothScroll,{passive:true});
-  window.addEventListener('touchstart',cancelSmoothScroll,{passive:true});
-  window.addEventListener('keydown',event => {
-    if (['ArrowDown','ArrowUp','PageDown','PageUp','Home','End',' '].includes(event.key)) cancelSmoothScroll();
-  });
+  const smoothScrollTo = targetTop => window.scrollTo({top:targetTop,behavior:reduceMotion?'auto':'smooth'});
   doc.addEventListener('click',event => {
     const link = event.target.closest('a[href^="#"]');
     if (!link || link.hasAttribute('data-bs-toggle') || link.target || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || reduceMotion) return;
@@ -385,24 +356,60 @@
   }
 
   const curiosityItems = [...doc.querySelectorAll('.curiosity-timeline-item')];
-  if (curiosityItems.length && 'IntersectionObserver' in window) {
+  const curiosityTrack = doc.querySelector('.curiosity-scroll-track');
+  if (curiosityItems.length) {
     const currentNumber = doc.getElementById('curiosity-current-number');
     const currentTitle = doc.getElementById('curiosity-current-title');
     const progressFill = doc.getElementById('curiosity-progress-fill');
-    const timelineObserver = new IntersectionObserver(entries => {
-      const current = entries.filter(entry => entry.isIntersecting).sort((a,b) => {
-        const mid = window.innerHeight * .48;
-        return Math.abs(a.boundingClientRect.top + a.boundingClientRect.height/2 - mid) - Math.abs(b.boundingClientRect.top + b.boundingClientRect.height/2 - mid);
-      })[0];
-      if (!current) return;
-      const item = current.target;
-      const index = curiosityItems.indexOf(item);
-      curiosityItems.forEach(step => step.classList.toggle('is-current',step === item));
+    let activeTimelineIndex = -1;
+    const setTimelineStep = index => {
+      index = Math.max(0,Math.min(curiosityItems.length - 1,index));
+      if (activeTimelineIndex === index) return;
+      activeTimelineIndex = index;
+      const item = curiosityItems[index];
+      curiosityItems.forEach((step,i) => {
+        step.classList.toggle('is-current',i === index);
+        if (i === index) step.setAttribute('aria-current','step');
+        else step.removeAttribute('aria-current');
+      });
       if (currentNumber) currentNumber.textContent = item.dataset.step;
       if (currentTitle) currentTitle.textContent = item.dataset.title;
-      if (progressFill) progressFill.style.height = `${((index + 1) / curiosityItems.length) * 100}%`;
-    }, {threshold:[.2,.4,.65],rootMargin:'-28% 0px -28% 0px'});
-    curiosityItems.forEach(item => timelineObserver.observe(item));
+      if (progressFill) {
+        if (window.matchMedia('(max-width: 767px)').matches) progressFill.style.width = `${((index + 1) / curiosityItems.length) * 100}%`;
+        else progressFill.style.height = `${((index + 1) / curiosityItems.length) * 100}%`;
+      }
+    };
+    const usePinnedTimeline = curiosityTrack && !reduceMotion;
+    if (usePinnedTimeline) {
+      curiosityTrack.classList.add('is-scroll-story');
+      curiosityTrack.style.setProperty('--timeline-step-count',curiosityItems.length);
+      const updateTimelineFromScroll = () => {
+        const section = curiosityTrack.querySelector('.curiosity-timeline');
+        if (!section) return;
+        const rect = curiosityTrack.getBoundingClientRect();
+        const stickyTop = Number.parseFloat(getComputedStyle(section).top) || 50;
+        const travel = Math.max(1,curiosityTrack.offsetHeight - section.offsetHeight);
+        const progress = Math.max(0,Math.min(1,(-rect.top + stickyTop) / travel));
+        setTimelineStep(Math.min(curiosityItems.length - 1,Math.floor(progress * curiosityItems.length)));
+      };
+      let timelineFrame = 0;
+      const queueTimelineUpdate = () => {
+        if (timelineFrame) return;
+        timelineFrame = requestAnimationFrame(() => { timelineFrame = 0; updateTimelineFromScroll(); });
+      };
+      window.addEventListener('scroll',queueTimelineUpdate,{passive:true});
+      window.addEventListener('resize',queueTimelineUpdate,{passive:true});
+      updateTimelineFromScroll();
+    } else if ('IntersectionObserver' in window) {
+      const timelineObserver = new IntersectionObserver(entries => {
+        const current = entries.filter(entry => entry.isIntersecting).sort((a,b) => {
+          const mid = window.innerHeight * .48;
+          return Math.abs(a.boundingClientRect.top + a.boundingClientRect.height/2 - mid) - Math.abs(b.boundingClientRect.top + b.boundingClientRect.height/2 - mid);
+        })[0];
+        if (current) setTimelineStep(curiosityItems.indexOf(current.target));
+      }, {threshold:[.2,.4,.65],rootMargin:'-28% 0px -28% 0px'});
+      curiosityItems.forEach(item => timelineObserver.observe(item));
+    }
   }
 
   const contactForm = doc.getElementById('formulario-contacto');
